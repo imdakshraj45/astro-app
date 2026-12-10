@@ -4,6 +4,8 @@ from __future__ import annotations
 from datetime import datetime
 
 import pytz
+import os
+import httpx
 from geopy.geocoders import Nominatim
 from timezonefinder import TimezoneFinder
 
@@ -19,20 +21,38 @@ def geocode_place(place: str) -> tuple[float, float, str]:
     return location.latitude, location.longitude, location.address
 
 
+
 def search_places(query: str, limit: int = 5) -> list[dict]:
-    """Return a list of matching places for autocomplete suggestions."""
     if len(query.strip()) < 3:
         return []
-    results = _geolocator.geocode(query, exactly_one=False, limit=limit, timeout=10)
-    if not results:
-        return []
+
+    api_key = os.getenv("GEOAPIFY_API_KEY")
+    if not api_key:
+        raise RuntimeError("GEOAPIFY_API_KEY is missing")
+
+    response = httpx.get(
+        "https://api.geoapify.com/v1/geocode/autocomplete",
+        params={
+            "text": query.strip(),
+            "limit": limit,
+            "format": "json",
+            "apiKey": api_key,
+        },
+        timeout=10,
+    )
+
+    response.raise_for_status()
+    data = response.json()
+
     return [
         {
-            "label": loc.address,
-            "latitude": loc.latitude,
-            "longitude": loc.longitude,
+            "label": item["formatted"],
+            "latitude": item["lat"],
+            "longitude": item["lon"],
         }
-        for loc in results
+        for item in data.get("results", [])
+        if item.get("lat") is not None
+        and item.get("lon") is not None
     ]
 
 
